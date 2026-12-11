@@ -131,7 +131,7 @@ struct UpdateView: View {
         }
         .padding(.horizontal, 40)
         .frame(width: UpdateWindowController.size.width, height: UpdateWindowController.size.height)
-        .background(Color.white)
+        .background { WindowBackdrop(wash: .white.opacity(0.7), solid: .white, cornerRadius: 18) }
         .animation(.easeInOut(duration: 0.25), value: model.stage)
     }
 
@@ -216,6 +216,7 @@ struct UpdateBannerView: View {
 
     var body: some View {
         if let update = banner.visibleUpdate {
+            let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "arrow.down.circle.fill")
                     .foregroundStyle(Theme.accent)
@@ -240,7 +241,10 @@ struct UpdateBannerView: View {
             .font(.system(size: 12.5))
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(Theme.activeFill)
+            .background(shape.fill(Theme.activeFill.opacity(0.85)))
+            .glass(in: shape, tint: Theme.activeFill)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
         }
     }
 }

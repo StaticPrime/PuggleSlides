@@ -242,6 +242,27 @@ extension SelfTest {
             if let menu = NSApp.mainMenu { visit(menu, path: "") }
             check(unhandled.isEmpty, "every menu command has something to carry it out", unhandled.joined(separator: ", "))
         }
+
+        // PuggleSlides ▸ Check for Updates…. This debug copy doesn't update itself, so it says so, on the window.
+        step {
+            let appItems = NSApp.mainMenu?.items.first?.submenu?.items ?? []
+            let about = appItems.firstIndex { $0.title == "About PuggleSlides" }
+            check(about != nil && appItems.firstIndex { $0.action == #selector(AppDelegate.checkForUpdates(_:)) } == about.map { $0 + 1 },
+                  "Check for Updates… sits right under About PuggleSlides", appItems.map(\.title).joined(separator: ", "))
+            guard case .none = UpdateController.shared.capability else { return }
+            UpdateController.shared.checkForUpdates(in: window.window)
+            wait { window.window?.attachedSheet != nil }
+        }
+        step {
+            guard case .none = UpdateController.shared.capability else { return }
+            let sheet = window.window?.attachedSheet
+            @MainActor func words(_ view: NSView) -> [String] {
+                ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap { words($0) }
+            }
+            let said = sheet?.contentView.map { words($0).joined(separator: " ") } ?? ""
+            check(said.contains("can’t check for updates"), "choosing it answers on the window", said)
+            if let sheet { window.window?.endSheet(sheet) }
+        }
     }
 }
 #endif

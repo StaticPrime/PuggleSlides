@@ -184,27 +184,44 @@ struct CommentsColumn: View {
         let _ = state.revision
         let controller = actions.controller
         let threads = controller.openThreads(onSlide: controller.currentSlideID)
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 12) {
-                    if state.commentDraft != nil {
-                        CommentCardView(thread: nil, author: controller.commentAuthor, isSelected: true, actions: actions).id("draft")
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        // Hidden, the column has no width, and nothing is drawn in it.
+        ZStack {
+            if state.showsCommentsColumn {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            if state.commentDraft != nil {
+                                CommentCardView(thread: nil, author: controller.commentAuthor, isSelected: true, actions: actions).id("draft")
+                            }
+                            ForEach(threads) { thread in
+                                CommentCardView(thread: thread, author: controller.commentAuthor, isSelected: state.selectedCommentID == thread.id,
+                                                actions: actions)
+                                    .id(thread.id)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                        // A slide without comments says so, rather than leaving the column bare.
+                        if threads.isEmpty, state.commentDraft == nil {
+                            Text("No comments on this slide")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.secondaryText)
+                                .padding(.top, 4)
+                        }
                     }
-                    ForEach(threads) { thread in
-                        CommentCardView(thread: thread, author: controller.commentAuthor, isSelected: state.selectedCommentID == thread.id,
-                                        actions: actions)
-                            .id(thread.id)
+                    .onChange(of: state.selectedCommentID) { _, id in
+                        if let id { withAnimation { proxy.scrollTo(id, anchor: .top) } }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-            .onChange(of: state.selectedCommentID) { _, id in
-                if let id { withAnimation { proxy.scrollTo(id, anchor: .top) } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .clipShape(shape)
+                .background { GlassPane(cornerRadius: 16) }
+                .padding(.trailing, 8)
+                .padding(.bottom, 10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: Theme.canvas))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Comments")
     }
@@ -277,6 +294,7 @@ struct CommentsPanel: View {
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 8).stroke(state.selectedCommentID == item.thread.id ? Theme.accent : Theme.divider))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
                 .contentShape(Rectangle())
                 .onTapGesture { actions.openComment(item.thread.id) }
                 .accessibilityElement(children: .combine)

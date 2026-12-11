@@ -155,6 +155,8 @@ final class EditorState {
     var revision = 0
     /// View ▸ Comments ▸ Show comments: the column of comment cards beside the slide.
     var showsComments = true
+    /// The column has a place beside the slide just now.
+    var showsCommentsColumn = false
     var commentDraft: CommentDraft?
     /// The thread whose card is selected in the column.
     var selectedCommentID: UUID?

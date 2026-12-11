@@ -66,6 +66,7 @@ struct CollaboratorAvatars: View {
                 }
             }
             .padding(.trailing, 4)
+            .debugPopover("collaborator") { shown = others.first?.id }
         }
     }
 }

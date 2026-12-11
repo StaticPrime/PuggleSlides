@@ -28,9 +28,12 @@ protocol SidebarActions: CommentActions {
 struct SidebarView: View {
     let state: EditorState
     let actions: SidebarActions
+    /// The panel's glass, with its margin from the window's edge.
+    static let width: CGFloat = 310
 
     var body: some View {
         if let kind = state.sidebar {
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text(kind.title).font(.system(size: 16)).foregroundStyle(Theme.primaryText)
@@ -56,8 +59,12 @@ struct SidebarView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.white)
-            .overlay(alignment: .leading) { Rectangle().fill(Theme.divider).frame(width: 1) }
+            .clipShape(shape)
+            // Nearly solid, so the panel reads well over whatever is behind; the glass shows at its edges.
+            .background(shape.fill(Color.white.opacity(0.7)))
+            .background { GlassPane(cornerRadius: 16) }
+            .padding(.trailing, 10)
+            .padding(.bottom, 10)
         }
     }
 }
@@ -331,6 +338,7 @@ struct PanelField: View {
             .font(.system(size: 13))
             .padding(.horizontal, 8)
             .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.white))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(isValid ? Theme.divider : Color.red, lineWidth: 1))
     }
 }
@@ -349,7 +357,7 @@ struct PanelButton: View {
                 .foregroundStyle(primary ? Color.white : Theme.accent)
                 .padding(.horizontal, 16)
                 .frame(height: 30)
-                .background(Capsule().fill(primary ? Theme.accent : Color.clear))
+                .background(Capsule().fill(primary ? Theme.accent : Color.white))
                 .overlay(Capsule().strokeBorder(primary ? Color.clear : Theme.divider, lineWidth: 1))
         }
         .buttonStyle(.plain)

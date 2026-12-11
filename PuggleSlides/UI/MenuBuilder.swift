@@ -210,6 +210,7 @@ enum MenuBuilder {
     static func makeAppMenu() -> NSMenu {
         let menu = NSMenu(title: "PuggleSlides")
         menu.addItem(item("About PuggleSlides", #selector(AppDelegate.showAboutWindow(_:))))
+        menu.addItem(item("Check for Updates…", #selector(AppDelegate.checkForUpdates(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(AppDelegate.showSettings(_:)), ","))
         menu.addItem(.separator())

@@ -105,6 +105,7 @@ extension DocumentWindowController: CommentActions {
         let shows = state.showsComments && !isGridView && controller.builder == nil
             && (state.commentDraft != nil || (controller.hasOpenComments && (state.sidebar != .comments || slideHasComments)))
         let width: CGFloat = shows ? 300 : 0
+        if state.showsCommentsColumn != shows { state.showsCommentsColumn = shows }
         guard commentsWidth.constant != width else { return }
         commentsWidth.constant = width
         DispatchQueue.main.async { [weak self] in self?.canvasScroll.refit() }

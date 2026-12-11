@@ -14,7 +14,8 @@ final class AboutWindowController: NSWindowController {
     }
 
     private init() {
-        let window = AboutWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        let window = AboutWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],
+                                 backing: .buffered, defer: true)
         window.title = "About PuggleSlides"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -24,7 +25,7 @@ final class AboutWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         // Like every PuggleSlides window, it stays light in Dark Mode.
         window.appearance = NSAppearance(named: .aqua)
-        let host = NSHostingController(rootView: AboutView())
+        let host = NSHostingController(rootView: AboutView().background { WindowBackdrop().ignoresSafeArea() })
         window.contentViewController = host
         window.setContentSize(host.view.fittingSize)
         super.init(window: window)

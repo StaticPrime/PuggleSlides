@@ -4,7 +4,7 @@ import PuggleSlidesKit
 /// The column of slide thumbnails on the left, or (in grid view) slides in rows filling the window.
 final class FilmstripView: NSView {
     let controller: PresentationController
-    static let width: CGFloat = 206
+    static let width: CGFloat = 198
     /// View ▸ Grid view: rows of thumbnails with their numbers underneath.
     let isGrid: Bool
     private var numberColumn: CGFloat { isGrid ? 24 : 30 }
@@ -140,8 +140,6 @@ final class FilmstripView: NSView {
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        Theme.canvas.setFill()
-        dirtyRect.fill()
         let slides = controller.presentation.slides
         let focused = window?.firstResponder === self
         for (index, slide) in slides.enumerated() {

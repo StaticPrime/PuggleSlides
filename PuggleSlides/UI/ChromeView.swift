@@ -78,6 +78,7 @@ struct ChromeView: View {
             }
             UpdateBannerView(banner: UpdateController.shared.banner)
             if let banner = state.banner {
+                let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "info.circle.fill").foregroundStyle(Color.orange)
                     Text(banner).font(.system(size: 12.5)).foregroundStyle(Theme.primaryText)
@@ -90,10 +91,12 @@ struct ChromeView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(Theme.bannerFill)
+                .background(shape.fill(Theme.bannerFill.opacity(0.85)))
+                .glass(in: shape, tint: Theme.bannerFill)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
             }
         }
-        .background(Color(nsColor: Theme.canvas))
         // The header shares the title bar band with the window buttons.
         .ignoresSafeArea(.container, edges: .top)
     }
@@ -143,6 +146,7 @@ struct HeaderView: View {
                 .foregroundStyle(Theme.primaryText)
                 .frame(width: titleWidth, height: 24)
                 .padding(.horizontal, 3)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(titleFocused ? 1 : 0)))
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(titleFocused ? Theme.accent : .clear, lineWidth: 1.5))
                 .hoverBackground()
                 .focused($titleFocused)
@@ -206,10 +210,15 @@ struct HeaderView: View {
                     .fixedSize()
             }
             CollaboratorAvatars(state: state.collaboration)
-            ToolbarIconButton(symbol: "clock.arrow.circlepath", help: "Open version history") { actions.showVersionHistory() }
-            ToolbarIconButton(symbol: "text.bubble", help: "Show all comments (⌥⇧⌘A)", isOn: state.sidebar == .comments) {
-                actions.toggleCommentsPanel()
+            HStack(spacing: 2) {
+                ToolbarIconButton(symbol: "clock.arrow.circlepath", help: "Open version history") { actions.showVersionHistory() }
+                ToolbarIconButton(symbol: "text.bubble", help: "Show all comments (⌥⇧⌘A)", isOn: state.sidebar == .comments) {
+                    actions.toggleCommentsPanel()
+                }
             }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1)
+            .glass(in: Capsule())
             HStack(spacing: 0) {
                 Button {
                     actions.startSlideshow(fromBeginning: false)
@@ -244,8 +253,8 @@ struct HeaderView: View {
                 .help("Slideshow options")
                 .background(AnchorView(holder: slideshowAnchor))
             }
-            .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
             .clipShape(Capsule())
+            .glass(in: Capsule(), interactive: true)
             .fixedSize()
             if state.showsCollaborateButton { collaborateButton(compact: compact) }
             ToolbarDropdown(help: "Download a copy", showsChevron: false, open: { actions.popUp(.download, from: $0) }) {
@@ -260,7 +269,8 @@ struct HeaderView: View {
                 .foregroundStyle(Color(red: 0.0, green: 0.12, blue: 0.27))
                 .padding(.horizontal, 10)
                 .frame(height: 30)
-                .background(Capsule().fill(Color(red: 0.76, green: 0.87, blue: 1.0)))
+                .background(Capsule().fill(Color(red: 0.76, green: 0.87, blue: 1.0).opacity(0.9)))
+                .glass(in: Capsule(), tint: Color(red: 0.76, green: 0.87, blue: 1.0), interactive: true)
                 .fixedSize()
             }
         }
@@ -282,7 +292,8 @@ struct HeaderView: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, compact ? 10 : 12)
             .frame(height: 30)
-            .background(Capsule().fill(Theme.accent))
+            .background(Capsule().fill(Theme.accent.opacity(0.92)))
+            .glass(in: Capsule(), tint: Theme.accent, interactive: true)
             .contentShape(Capsule())
             .fixedSize()
         }
@@ -362,7 +373,8 @@ struct FormattingToolbar: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 40)
-        .background(Capsule().fill(Theme.toolbarFill))
+        .background(Capsule().fill(Theme.toolbarFill.opacity(0.5)))
+        .glass(in: Capsule())
     }
 
     private func row(_ groups: [Group], overflowFrom: Int) -> some View {
@@ -374,6 +386,7 @@ struct FormattingToolbar: View {
             if overflowFrom < groups.count {
                 ToolbarDivider()
                 ToolbarIconButton(symbol: "ellipsis", help: "More", isOn: showingOverflow) { showingOverflow = true }
+                    .debugPopover("more") { showingOverflow = true }
                     .popover(isPresented: $showingOverflow, arrowEdge: .bottom) {
                         HStack(spacing: 1) {
                             ForEach(Array(groups.dropFirst(overflowFrom).enumerated()), id: \.element) { index, group in
@@ -672,6 +685,7 @@ struct ShapeToolButton: View {
         .buttonStyle(.plain)
         .focusable(false)
         .help("Shape")
+        .debugPopover("shapes") { showing = true }
         .popover(isPresented: $showing, arrowEdge: .bottom) {
             ShapeGalleryView { preset in
                 showing = false
@@ -774,6 +788,7 @@ struct SlideColorButton: View {
         .buttonStyle(.plain)
         .focusable(false)
         .help(help)
+        .debugPopover("\(kind)") { showing = true }
         .popover(isPresented: $showing, arrowEdge: .bottom) {
             SlideColorPalette(selectedHex: currentHex, themeColors: actions.controller.currentThemeColors,
                               allowsTransparent: kind == .fill || kind == .border || kind == .highlight,
@@ -891,6 +906,8 @@ struct ThemeBuilderBar: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.toolbarFill))
+        // It says what's being edited, so it keeps its color in a window that isn't in front.
+        .background(Capsule().fill(Theme.activeFill.opacity(0.6)))
+        .glass(in: Capsule(), tint: Theme.activeFill)
     }
 }

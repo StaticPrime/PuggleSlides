@@ -74,6 +74,12 @@ final class UpdateController {
     private var connection: NSXPCConnection?
     private var installReplied = false
     private var updating: (update: AvailableUpdate, automatic: Bool)?
+    /// A check is on its way to GitHub (or the App Store).
+    private var isChecking = false
+    /// PuggleSlides ▸ Check for Updates… is waiting for the check's answer, which it tells.
+    private var tellsWhenChecked = false
+    /// The window that was in front when Check for Updates… was chosen, where its answer shows.
+    private weak var requestWindow: NSWindow?
 
     private init() {
         capability = Self.findCapability()
@@ -242,34 +248,52 @@ final class UpdateController {
     private func checkGitHub(_ manifest: URL, trustedHosts: Set<String>) {
         let current = currentVersion
         let log = log
+        isChecking = true
         checkSession.dataTask(with: manifest) { @Sendable [weak self] data, response, error in
             var update: AvailableUpdate?
+            var answered = false
             let status = (response as? HTTPURLResponse)?.statusCode
             if let data, status == 200 {
                 do {
                     update = try UpdateManifest.decode(data).update(over: current, trustedHosts: trustedHosts)
+                    answered = true
                 } catch {
                     log.error("Update information unusable: \(String(describing: error), privacy: .public)")
                 }
             } else {
                 log.info("No update information (\(error?.localizedDescription ?? "HTTP \(status ?? 0)", privacy: .public))")
             }
-            DispatchQueue.main.async { self?.checked(update) }
+            DispatchQueue.main.async { self?.checked(update, answered: answered) }
         }.resume()
     }
 
     private func checkAppStore(_ bundleIdentifier: String) {
         let url = AppStoreLookup.url(bundleIdentifier: bundleIdentifier, country: Locale.current.region?.identifier)
         let current = currentVersion
+        isChecking = true
         checkSession.dataTask(with: url) { @Sendable [weak self] data, response, _ in
             let release = (response as? HTTPURLResponse)?.statusCode == 200 ? data.flatMap { try? AppStoreLookup.parse($0) } : nil
             let update = AppStoreLookup.update(from: release, over: current)
-            DispatchQueue.main.async { self?.checked(update) }
+            DispatchQueue.main.async { self?.checked(update, answered: release != nil) }
         }.resume()
     }
 
-    private func checked(_ update: AvailableUpdate?) {
+    private func checked(_ update: AvailableUpdate?, answered: Bool) {
+        isChecking = false
         if let update { log.info("Version \(update.version.description, privacy: .public) is available") }
+        if tellsWhenChecked {
+            tellsWhenChecked = false
+            if let update {
+                banner.show(update)
+                offer(update)
+            } else if answered {
+                tell("\(appName) is up to date", "You have the newest version, \(currentVersion).")
+            } else {
+                let source = if case .appStore = capability { "The App Store" } else { "GitHub" }
+                tell("\(appName) couldn’t check for a new version", "\(source) didn’t answer just now. Try again in a little while.")
+            }
+            return
+        }
         let declined = UserDefaults.standard.string(forKey: Self.declinedKey).flatMap(AppVersion.init)
         let action = UpdatePolicy.action(for: update, automatic: automaticUpdates, declined: declined)
         if action == .install, waitsForCheck, let update {
@@ -280,6 +304,69 @@ final class UpdateController {
         // Too late to install it as the app opens (or not wanted now): the banner says it's there.
         if action != .none, let update { banner.show(update) }
         if waitsForCheck { finishLaunch() }
+    }
+
+    /// PuggleSlides ▸ Check for Updates…: asks GitHub (or the App Store) now. A newer version shows in the banner, and
+    /// PuggleSlides asks whether to install it; otherwise it says PuggleSlides is up to date, or that the check went
+    /// unanswered. An update already underway is brought forward instead. What it has to say shows on `window`.
+    func checkForUpdates(in window: NSWindow?) {
+        guard hasLaunched else { return }
+        requestWindow = window
+        if updating != nil {
+            self.window?.present()
+            return
+        }
+        if case let .none(reason) = capability {
+            tell("\(appName) can’t check for updates", reason)
+            return
+        }
+        tellsWhenChecked = true
+        // A check on its way already (the one made as the app opened) answers this too.
+        if isChecking { return }
+        switch capability {
+        case let .updatesItself(manifest, trustedHosts):
+            checkGitHub(manifest, trustedHosts: trustedHosts)
+        case let .appStore(bundleIdentifier):
+            checkAppStore(bundleIdentifier)
+        case .none:
+            break
+        }
+    }
+
+    /// Asks whether to install `update`, which Check for Updates… found: Update installs it as the banner's Click Here does.
+    private func offer(_ update: AvailableUpdate) {
+        log.info("Asking whether to install \(update.version.description, privacy: .public)")
+        let alert = NSAlert()
+        alert.messageText = "\(appName) \(update.version) is available"
+        let how = if case .appStore = update.source { "The App Store installs it." } else { "macOS asks for your password to install it." }
+        alert.informativeText = "You have \(appName) \(currentVersion). \(how)"
+        alert.addButton(withTitle: "Update")
+        let later = alert.addButton(withTitle: "Not Now")
+        later.keyEquivalent = "\u{1b}"
+        show(alert) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.installFromBanner()
+        }
+    }
+
+    /// Says what Check for Updates… found.
+    private func tell(_ title: String, _ text: String) {
+        log.info("\(title, privacy: .public): \(text, privacy: .public)")
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: "OK")
+        show(alert) { _ in }
+    }
+
+    /// Puts `alert` on the window that was in front, or by itself.
+    private func show(_ alert: NSAlert, then answer: @escaping (NSApplication.ModalResponse) -> Void) {
+        if let window = requestWindow, window.isVisible, window.attachedSheet == nil {
+            alert.beginSheetModal(for: window, completionHandler: answer)
+        } else {
+            NSApp.activate()
+            answer(alert.runModal())
+        }
     }
 
     // MARK: Updating

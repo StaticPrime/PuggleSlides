@@ -26,12 +26,15 @@ extension DocumentWindowController: FindReplaceActions {
             findState.focusRequest += 1
             return
         }
-        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: true)
         panel.title = "Find and replace"
+        // The glass runs under the title bar.
+        panel.titlebarAppearsTransparent = true
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = true
         panel.appearance = NSAppearance(named: .aqua)
-        panel.contentViewController = NSHostingController(rootView: FindReplaceView(state: findState, actions: self))
+        let root = FindReplaceView(state: findState, actions: self).background { WindowBackdrop().ignoresSafeArea() }
+        panel.contentViewController = NSHostingController(rootView: root)
         let observer = PanelCloseObserver { [weak self, weak panel] in
             guard let self, let panel else { return }
             panel.parent?.removeChildWindow(panel)

@@ -135,6 +135,7 @@ struct BackgroundView: View {
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.divider))
                 }
                 .buttonStyle(.plain)
+                .debugPopover("slideBackground") { showingPalette = true }
                 .popover(isPresented: $showingPalette, arrowEdge: .bottom) {
                     SlideColorPalette(selectedHex: currentHex, themeColors: themeColors, allowsTransparent: true) { color in
                         showingPalette = false

@@ -24,11 +24,10 @@ final class NotesSplitView: NSSplitView {
     }
 
     override var dividerThickness: CGFloat { 9 }
-    override var dividerColor: NSColor { Theme.canvas }
+    override var dividerColor: NSColor { .clear }
 
+    /// Only the grip: the divider itself is the window's glass.
     override func drawDivider(in rect: NSRect) {
-        Theme.canvas.setFill()
-        rect.fill()
         // The grip: three dots in the middle.
         NSColor(white: 0.55, alpha: 1).setFill()
         for offset in [-6.0, 0, 6] {
@@ -62,6 +61,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
     private let gridScroll = NSScrollView()
     private let gridZoom = NSSlider(value: 220, minValue: 120, maxValue: 420, target: nil, action: nil)
     private let filmstripScroll = NSScrollView()
+    /// The glass the filmstrip is on, and the glass under the grid view's zoom slider.
+    private let filmstripPane = GlassPane.host(GlassPane(cornerRadius: 16))
+    private let gridZoomPane = GlassPane.host(GlassPane(cornerRadius: 17))
     private let split = NotesSplitView()
     private var chromeHost: NSHostingView<ChromeView>!
     private var sidebarWidth: NSLayoutConstraint!
@@ -151,8 +153,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         guard let window else { return }
         let content = NSView()
         content.wantsLayer = true
-        content.layer?.backgroundColor = Theme.canvas.cgColor
         window.contentView = content
+        // What's behind the window shows through around the slide: under the header, the toolbar and the panels.
+        let backdrop = GlassPane.host(WindowBackdrop())
 
         chromeHost = NSHostingView(rootView: ChromeView(state: state, actions: self))
         chromeHost.sizingOptions = [.intrinsicContentSize]
@@ -164,18 +167,19 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         filmstripScroll.hasVerticalScroller = true
         filmstripScroll.autohidesScrollers = true
         filmstripScroll.scrollerStyle = .overlay
-        filmstripScroll.drawsBackground = true
-        filmstripScroll.backgroundColor = Theme.canvas
+        filmstripScroll.drawsBackground = false
+        // Thumbnails scrolled to the edge stay inside the pane's corners.
+        filmstripScroll.wantsLayer = true
+        filmstripScroll.layer?.cornerRadius = 16
+        filmstripScroll.layer?.cornerCurve = .continuous
+        filmstripScroll.layer?.masksToBounds = true
 
         split.isVertical = false
         split.delegate = self
         split.addArrangedSubview(canvasScroll)
+        Self.makeSolidPanel(canvasScroll)
         let notesFrame = NSView()
-        notesFrame.wantsLayer = true
-        notesFrame.layer?.cornerRadius = 8
-        notesFrame.layer?.masksToBounds = true
-        notesFrame.layer?.borderColor = Theme.slideBorder.cgColor
-        notesFrame.layer?.borderWidth = 1
+        Self.makeSolidPanel(notesFrame)
         notes.translatesAutoresizingMaskIntoConstraints = false
         notesFrame.addSubview(notes)
         NSLayoutConstraint.activate([
@@ -195,12 +199,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         gridScroll.autohidesScrollers = true
         gridScroll.drawsBackground = true
         gridScroll.backgroundColor = Theme.canvas
+        Self.makeSolidPanel(gridScroll)
         gridScroll.isHidden = true
         gridZoom.controlSize = .small
         gridZoom.target = self
         gridZoom.action = #selector(gridZoomChanged(_:))
         gridZoom.toolTip = "Zoom"
         gridZoom.isHidden = true
+        gridZoomPane.isHidden = true
 
         let sidebar = NSHostingView(rootView: SidebarView(state: state, actions: self))
         sidebar.sizingOptions = []
@@ -208,22 +214,31 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         let comments = NSHostingView(rootView: CommentsColumn(state: state, actions: self))
         comments.sizingOptions = []
         comments.safeAreaRegions = []
-        for view in [chromeHost!, filmstripScroll, split, comments, gridScroll, gridZoom, sidebar] as [NSView] {
+        // Back to front.
+        for view in [backdrop, filmstripPane, chromeHost!, filmstripScroll, split, comments, gridScroll, gridZoomPane, gridZoom, sidebar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
         sidebarWidth = sidebar.widthAnchor.constraint(equalToConstant: 0)
         commentsWidth = comments.widthAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
+            backdrop.topAnchor.constraint(equalTo: content.topAnchor),
+            backdrop.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            backdrop.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             chromeHost.topAnchor.constraint(equalTo: content.topAnchor),
             chromeHost.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             chromeHost.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             filmstripScroll.topAnchor.constraint(equalTo: chromeHost.bottomAnchor),
-            filmstripScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            filmstripScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            filmstripScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
+            filmstripScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
             filmstripScroll.widthAnchor.constraint(equalToConstant: FilmstripView.width),
+            filmstripPane.topAnchor.constraint(equalTo: filmstripScroll.topAnchor),
+            filmstripPane.leadingAnchor.constraint(equalTo: filmstripScroll.leadingAnchor),
+            filmstripPane.trailingAnchor.constraint(equalTo: filmstripScroll.trailingAnchor),
+            filmstripPane.bottomAnchor.constraint(equalTo: filmstripScroll.bottomAnchor),
             split.topAnchor.constraint(equalTo: chromeHost.bottomAnchor),
-            split.leadingAnchor.constraint(equalTo: filmstripScroll.trailingAnchor),
+            split.leadingAnchor.constraint(equalTo: filmstripScroll.trailingAnchor, constant: 8),
             split.trailingAnchor.constraint(equalTo: comments.leadingAnchor, constant: -10),
             comments.topAnchor.constraint(equalTo: chromeHost.bottomAnchor),
             comments.bottomAnchor.constraint(equalTo: content.bottomAnchor),
@@ -231,17 +246,31 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
             commentsWidth,
             split.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
             gridScroll.topAnchor.constraint(equalTo: chromeHost.bottomAnchor),
-            gridScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            gridScroll.trailingAnchor.constraint(equalTo: sidebar.leadingAnchor),
-            gridScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            gridZoom.trailingAnchor.constraint(equalTo: gridScroll.trailingAnchor, constant: -24),
-            gridZoom.bottomAnchor.constraint(equalTo: gridScroll.bottomAnchor, constant: -16),
+            gridScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 8),
+            gridScroll.trailingAnchor.constraint(equalTo: sidebar.leadingAnchor, constant: -10),
+            gridScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
+            gridZoom.trailingAnchor.constraint(equalTo: gridScroll.trailingAnchor, constant: -28),
+            gridZoom.bottomAnchor.constraint(equalTo: gridScroll.bottomAnchor, constant: -20),
             gridZoom.widthAnchor.constraint(equalToConstant: 140),
+            gridZoomPane.leadingAnchor.constraint(equalTo: gridZoom.leadingAnchor, constant: -14),
+            gridZoomPane.trailingAnchor.constraint(equalTo: gridZoom.trailingAnchor, constant: 14),
+            gridZoomPane.centerYAnchor.constraint(equalTo: gridZoom.centerYAnchor),
+            gridZoomPane.heightAnchor.constraint(equalToConstant: 34),
             sidebar.topAnchor.constraint(equalTo: chromeHost.bottomAnchor),
             sidebar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             sidebar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             sidebarWidth,
         ])
+    }
+
+    /// The solid panels the slides and speaker notes are on, floating on the window's glass.
+    private static func makeSolidPanel(_ view: NSView) {
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 12
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        view.layer?.borderColor = Theme.slideBorder.cgColor
+        view.layer?.borderWidth = 1
     }
 
     private func wireUp(_ document: PresentationDocument) {
@@ -484,7 +513,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
         finishEditing()
         gridScroll.isHidden = !on
         gridZoom.isHidden = !on
+        gridZoomPane.isHidden = !on
         filmstripScroll.isHidden = on
+        filmstripPane.isHidden = on
         split.isHidden = on
         if on {
             grid.thumbnailWidth = CGFloat(gridZoom.doubleValue)
@@ -630,7 +661,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSSp
     func showSidebar(_ kind: SidebarKind) {
         if kind == .themes { finishEditing() }
         state.sidebar = kind
-        sidebarWidth.constant = 300
+        sidebarWidth.constant = SidebarView.width
         updateCommentsColumn()
         DispatchQueue.main.async { [weak self] in self?.canvasScroll.refit() }
     }

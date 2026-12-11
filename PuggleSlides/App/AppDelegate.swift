@@ -1,6 +1,7 @@
 import AppKit
 import CloudKit
 import PuggleSlidesKit
+import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -68,6 +69,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     @objc func showAboutWindow(_ sender: Any?) { AboutWindowController.show() }
+
+    /// PuggleSlides ▸ Check for Updates…: what it finds shows on the window in front (not on Find and replace, floating
+    /// over it).
+    @objc func checkForUpdates(_ sender: Any?) {
+        UpdateController.shared.checkForUpdates(in: NSApp.mainWindow ?? NSApp.keyWindow)
+    }
 
     @objc func showSettings(_ sender: Any?) { SettingsWindowController.show() }
 }
@@ -153,6 +160,10 @@ enum DebugLaunchOptions {
 
     static func runIfRequested() {
         runBenchmark()
+        // `-PPAppearance dark` (or light) sets the appearance the app runs under; its windows stay light either way.
+        if let appearance = UserDefaults.standard.string(forKey: "PPAppearance") {
+            NSApp.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+        }
         // `-PPOpenFile name.pptx`: opens a file from the app's temporary folder.
         if let file = UserDefaults.standard.string(forKey: "PPOpenFile") {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(file)
@@ -168,6 +179,9 @@ enum DebugLaunchOptions {
         let defaults = UserDefaults.standard
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             guard let controller = openedWindow ?? NSApp.windows.compactMap({ $0.windowController as? DocumentWindowController }).first else { return }
+            // In front, so the glass looks as it does in use. Panels and other windows asked for below open over it.
+            NSApp.activate()
+            controller.window?.makeKeyAndOrderFront(nil)
             let width = defaults.double(forKey: "PPWindowWidth"), height = defaults.double(forKey: "PPWindowHeight")
             if width > 0 || height > 0, let window = controller.window {
                 window.setContentSize(NSSize(width: width > 0 ? width : window.contentLayoutRect.width,
@@ -316,8 +330,10 @@ enum DebugLaunchOptions {
             if defaults.bool(forKey: "PPShowAbout"), let appMenu = NSApp.mainMenu?.items.first?.submenu {
                 appMenu.performActionForItem(at: appMenu.indexOfItem(withTitle: "About PuggleSlides"))
             }
+            // `-PPCheckForUpdates YES` chooses PuggleSlides ▸ Check for Updates….
+            if defaults.bool(forKey: "PPCheckForUpdates") { UpdateController.shared.checkForUpdates(in: controller.window) }
         }
-        let settle = defaults.bool(forKey: "PPCollaborationDemo") ? 5.0 : 2.5
+        let settle = defaults.bool(forKey: "PPCollaborationDemo") ? 5.0 : defaults.string(forKey: "PPPopover") != nil ? 3.6 : 2.5
         DispatchQueue.main.asyncAfter(deadline: .now() + settle) {
             let presenter = defaults.bool(forKey: "PPPresenterView") ? NSApp.windows.first { $0 is PresenterPanel && $0.isVisible } : nil
             let slideshow = presenter ?? NSApp.windows.first { $0 is SlideshowWindow && $0.isVisible }
@@ -325,26 +341,94 @@ enum DebugLaunchOptions {
                   case let about = NSApp.windows.first(where: { $0.windowController is AboutWindowController && $0.isVisible }),
                   case let panel = defaults.bool(forKey: "PPSnapshotPanel") ? documentWindow.childWindows?.first : nil,
                   case let update = NSApp.windows.first(where: { $0.windowController is UpdateWindowController && $0.isVisible }),
-                  case let window = update ?? SettingsWindowController.visibleWindow ?? slideshow ?? about ?? documentWindow.attachedSheet
-                      ?? panel ?? documentWindow,
-                  let view = window.contentView?.superview ?? window.contentView else {
+                  case let window = update ?? SettingsWindowController.visibleWindow ?? slideshow ?? about ?? panel ?? documentWindow else {
                 print("PPSnapshot: no document window")
                 NSApp.terminate(nil)
                 return
             }
-            print("PPSnapshot: window=\(window.frame.size)")
-            let bounds = view.bounds
-            if let rep = view.bitmapImageRepForCachingDisplay(in: bounds) {
-                view.cacheDisplay(in: bounds, to: rep)
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
-                try? rep.representation(using: .png, properties: [:])?.write(to: url)
-                print("PPSnapshot: \(url.path)")
+            // `-PPBehind colors` (or dark) puts a window of the app's own under the pictured one, so the glass has
+            // something to show through that isn't the desktop.
+            let behind = defaults.string(forKey: "PPBehind").map { backdrop($0, below: window) }
+            // The window server needs a moment to draw it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (behind == nil ? 0 : 0.5)) {
+                print("PPSnapshot: window=\(window.frame.size)")
+                if let png = picture(of: window, behind: behind) {
+                    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+                    try? png.write(to: url)
+                    print("PPSnapshot: \(url.path)")
+                    // `-PPSnapshotPrint YES` also prints the picture, to be saved from outside the app's container.
+                    if defaults.bool(forKey: "PPSnapshotPrint") { print("PPSnapshotData: " + png.base64EncodedString()) }
+                }
+                // Exit directly: quitting normally would wait on any open sheet or unsaved-changes prompt.
+                NSApp.presentationOptions = []
+                fflush(stdout)
+                exit(0)
             }
-            // Exit directly: quitting normally would wait on any open sheet or unsaved-changes prompt.
-            NSApp.presentationOptions = []
-            fflush(stdout)
-            exit(0)
         }
+    }
+
+    // MARK: Snapshots
+
+    /// A window of colors (or near black), a little larger than `window` and just under it.
+    private static func backdrop(_ kind: String, below window: NSWindow) -> NSWindow {
+        let frame = window.frame.insetBy(dx: -200, dy: -200)
+        let behind = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        behind.isReleasedWhenClosed = false
+        behind.level = window.level
+        let colors: [Color] = kind == "dark" ? [Color(white: 0.05), Color(white: 0.2)] : [.orange, .pink, .purple, .blue, .teal, .green]
+        behind.contentView = NSHostingView(rootView: LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+        behind.setFrame(frame, display: true)
+        behind.order(.below, relativeTo: window.windowNumber)
+        return behind
+    }
+
+    /// A PNG of `window` as it shows, with the app's sheets, panels and popovers over it, drawn by the window server (through
+    /// the CoreGraphics window list functions, looked up at run time: they're deprecated, but a debug build may still use
+    /// them). With a backdrop behind it (`-PPBehind`), what's on screen down to the backdrop is pictured, the only way
+    /// the window server draws what shows through the glass, and only where the backdrop covers. Without one, just the
+    /// app's windows are composited. Either way, nothing else on the screen is in the picture. Failing both, the window's
+    /// views draw themselves.
+    private static func picture(of window: NSWindow, behind: NSWindow?) -> Data? {
+        // This app's windows on screen, front to back, where the window server has them (it runs down from the top of the
+        // main screen): those over `window`, then `window`. AppKit's own list leaves out some, an alert's panel among them.
+        let all = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+        let mine = all.compactMap { info -> (number: Int, frame: CGRect)? in
+            guard info[kCGWindowOwnerPID as String] as? pid_t == getpid(), let number = info[kCGWindowNumber as String] as? Int,
+                  let bounds = info[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds) else {
+                return nil
+            }
+            return (number, frame)
+        }
+        let handle = UnsafeMutableRawPointer(bitPattern: -2)
+        if let index = mine.firstIndex(where: { $0.number == window.windowNumber }) {
+            let base = mine[index]
+            let shown = mine[..<index].filter { $0.number != behind?.windowNumber && $0.frame.intersects(base.frame) } + [base]
+            var area = shown.reduce(base.frame) { $0.union($1.frame) }
+            if let behind, let backdrop = mine.first(where: { $0.number == behind.windowNumber }) { area = area.intersection(backdrop.frame) }
+            // Unframed (no shadows), at full resolution.
+            let options: UInt32 = 1 << 0 | 1 << 3
+            var image: CGImage?
+            if behind != nil {
+                typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+                if let symbol = dlsym(handle, "CGWindowListCreateImage") {
+                    // On screen from the topmost of them down (kCGWindowListOptionOnScreenBelowWindow | IncludingWindow).
+                    image = unsafeBitCast(symbol, to: Create.self)(area, 1 << 2 | 1 << 3, UInt32(shown[0].number), options)?.takeRetainedValue()
+                }
+            } else {
+                typealias Create = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+                var identifiers = shown.map { UnsafeRawPointer(bitPattern: UInt($0.number)) }
+                let array = identifiers.withUnsafeMutableBufferPointer { CFArrayCreate(nil, $0.baseAddress, $0.count, nil) }
+                if let array, let symbol = dlsym(handle, "CGWindowListCreateImageFromArray") {
+                    image = unsafeBitCast(symbol, to: Create.self)(area, array, options)?.takeRetainedValue()
+                }
+            }
+            if let image { return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) }
+        }
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        print("PPSnapshot: drawn by the window's views")
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
     }
 }
 
@@ -410,3 +494,18 @@ enum CollaborationDemo {
     }
 }
 #endif
+
+extension View {
+    /// `-PPPopover <name>` opens that popover once its button is on screen, for screenshots. Does nothing in a release build.
+    func debugPopover(_ name: String, open: @escaping () -> Void) -> some View {
+        #if DEBUG
+        task {
+            guard UserDefaults.standard.string(forKey: "PPPopover") == name else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            open()
+        }
+        #else
+        self
+        #endif
+    }
+}

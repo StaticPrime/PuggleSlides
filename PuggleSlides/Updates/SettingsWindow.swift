@@ -19,8 +19,11 @@ final class SettingsWindowController: NSWindowController {
 
     private init() {
         let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ProcessInfo.processInfo.processName
-        let window = SettingsWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        let window = SettingsWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],
+                                    backing: .buffered, defer: true)
         window.title = "\(appName) Settings"
+        // The glass runs under the title bar.
+        window.titlebarAppearsTransparent = true
         window.isExcludedFromWindowsMenu = true
         window.isRestorable = false
         window.isReleasedWhenClosed = false
@@ -87,8 +90,10 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
+        .background { WindowBackdrop().ignoresSafeArea() }
     }
 
     private var automaticToggle: some View {
